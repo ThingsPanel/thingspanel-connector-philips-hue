@@ -1,0 +1,15 @@
+go version
+go version go1.23.12 linux/amd64
+all modules verified
+=== RUN   TestBindingLifecycle
+--- PASS: TestBindingLifecycle (0.00s)
+=== RUN   TestCIDRGuard
+--- PASS: TestCIDRGuard (0.00s)
+=== RUN   TestDiscovery
+--- PASS: TestDiscovery (0.02s)
+=== RUN   TestHueReject
+--- PASS: TestHueReject (0.02s)
+PASS
+ok  	github.com/ThingsPanel/thingspanel-connector-philips-hue	1.087s
+13331d4769608ac20788e519ea30063e3f1237bba7736e3b1c48e0af1cfd6498  /tmp/final-philips-hue-amd64
+0142b4f6a321b37a1cb6227a9a5fbfad2503025f0598b7f7202c776a904f60fa  /tmp/final-philips-hue-arm64
