@@ -103,7 +103,14 @@ func (h *handler) ListDevices(ctx context.Context, req sdk.DeviceListRequest) (s
 	return sdk.DeviceListResponse{Total: len(list), List: list[start:end]}, nil
 }
 
+const pollScopeField = "__hue_authoritative_poll_scope"
+
+// External callbacks never establish a scope for sharing upstream responses.
+// Only reconciliation of the owner-provided access record may attach it.
 func (h *handler) OnDeviceAdd(_ context.Context, req sdk.DeviceAddRequest) error {
+	return h.applyDeviceAdd(req, "")
+}
+func (h *handler) applyDeviceAdd(req sdk.DeviceAddRequest, scope string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.tokens[req.DeviceID] != req.AccessToken {
@@ -112,18 +119,21 @@ func (h *handler) OnDeviceAdd(_ context.Context, req sdk.DeviceAddRequest) error
 		}
 		delete(h.clients, req.DeviceID)
 	}
-	h.bound[req.DeviceID] = clone(req.DeviceConfig)
+	h.bound[req.DeviceID] = scopedConfig(req.DeviceConfig, scope)
 	h.tokens[req.DeviceID] = req.AccessToken
 	return nil
 }
 func (h *handler) OnConfigUpdate(_ context.Context, req sdk.ConfigUpdateRequest) error {
+	return h.applyConfigUpdate(req, "")
+}
+func (h *handler) applyConfigUpdate(req sdk.ConfigUpdateRequest, scope string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if c := h.clients[req.DeviceID]; c != nil {
 		c.Disconnect(250)
 		delete(h.clients, req.DeviceID)
 	}
-	h.bound[req.DeviceID] = clone(req.DeviceConfig)
+	h.bound[req.DeviceID] = scopedConfig(req.DeviceConfig, scope)
 	return nil
 }
 func (h *handler) OnDeviceDelete(_ context.Context, req sdk.DeviceDeleteRequest) error {
@@ -157,6 +167,14 @@ func clone(m map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range m {
 		out[k] = v
+	}
+	return out
+}
+func scopedConfig(cfg map[string]any, scope string) map[string]any {
+	out := clone(cfg)
+	delete(out, pollScopeField)
+	if scope != "" {
+		out[pollScopeField] = scope
 	}
 	return out
 }
@@ -197,13 +215,9 @@ func (h *handler) publishTelemetry(ctx context.Context) {
 		return
 	}
 	configs, tokens := h.snapshot()
+	snapshots := make(pollSnapshots)
 	for deviceID, cfg := range configs {
-		client, err := newServiceClient(cfg)
-		if err != nil {
-			h.offline(deviceID, cfg, tokens[deviceID])
-			continue
-		}
-		devices, err := client.devices(ctx)
+		devices, err := snapshots.devices(ctx, cfg)
 		if err != nil {
 			h.offline(deviceID, cfg, tokens[deviceID])
 			continue

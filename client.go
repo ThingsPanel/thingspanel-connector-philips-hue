@@ -92,3 +92,31 @@ func (c *serviceClient) devices(ctx context.Context) ([]remoteDevice, error) {
 	}
 	return out, nil
 }
+
+// A fresh cache for one telemetry pass. A missing authoritative scope never
+// shares requests, even for identical URLs and keys. Failures are cached only
+// for this pass; they never become stale successful telemetry.
+type pollKey struct{ scope, endpoint, key string }
+type pollResult struct {
+	devices []remoteDevice
+	err     error
+}
+type pollSnapshots map[pollKey]pollResult
+
+func (p pollSnapshots) devices(ctx context.Context, cfg map[string]any) ([]remoteDevice, error) {
+	c, err := newServiceClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+	scope := value(cfg, pollScopeField)
+	if scope == "" {
+		return c.devices(ctx)
+	}
+	k := pollKey{scope, c.endpoint, c.key}
+	if r, ok := p[k]; ok {
+		return r.devices, r.err
+	}
+	d, err := c.devices(ctx)
+	p[k] = pollResult{d, err}
+	return d, err
+}
